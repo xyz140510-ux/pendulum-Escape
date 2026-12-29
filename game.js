@@ -42,6 +42,7 @@
   fitCanvasToWindow();
 
   // --- Level Data: Single-Screen Training Layout ---
+  // Each interactive object defines position, shape, state ('idle' | 'selected' | 'completed'), and reset values.
   const platforms = [
     // Start ledge
     { x: 24, y: 392, w: 185, h: 148, label: "START" },
@@ -51,10 +52,14 @@
     { x: 750, y: 356, w: 186, h: 184, label: "EXIT" },
   ];
 
-  // Usable high-contrast pendulums
+  // Usable high-contrast pendulums with explicit position, shape, state, and reset values
   const pendulums = [
     {
       id: 0,
+      position: { x: 315, y: 78 },
+      shape: { kind: "pendulum", length: 195, bobRadius: 15, maxRange: 170 },
+      state: "idle", // 'idle' | 'selected' | 'completed'
+      reset: { angle: -0.45, angularVel: 0, state: "idle" },
       anchorX: 315,
       anchorY: 78,
       length: 195,
@@ -68,6 +73,10 @@
     },
     {
       id: 1,
+      position: { x: 615, y: 66 },
+      shape: { kind: "pendulum", length: 205, bobRadius: 15, maxRange: 175 },
+      state: "idle", // 'idle' | 'selected' | 'completed'
+      reset: { angle: 0.35, angularVel: 0, state: "idle" },
       anchorX: 615,
       anchorY: 66,
       length: 205,
@@ -88,6 +97,11 @@
   ];
 
   const exitGate = {
+    id: "exit",
+    position: { x: 842, y: 292 },
+    shape: { kind: "roundedRect", w: 58, h: 64 },
+    state: "idle", // 'idle' | 'selected' | 'completed'
+    reset: { state: "idle" },
     x: 842,
     y: 292,
     w: 58,
@@ -104,6 +118,10 @@
 
   // --- Player & Input State ---
   const player = {
+    position: { x: 112, y: 374 },
+    shape: { kind: "circle", r: 14 },
+    state: "idle", // 'idle' | 'selected' | 'completed'
+    reset: { x: 112, y: 374, vx: 0, vy: 0, attachedId: null, onGround: true, won: false, state: "idle" },
     x: 112,
     y: 374,
     vx: 0,
@@ -126,23 +144,65 @@
   const GRAVITY = 880;
   const SWING_GRAVITY = 2.6;
 
+  function captureSnapshot() {
+    return {
+      player: {
+        x: player.x,
+        y: player.y,
+        vx: player.vx,
+        vy: player.vy,
+        attachedId: player.attachedId,
+        onGround: player.onGround,
+        won: player.won,
+        state: player.state,
+      },
+      pendulums: pendulums.map((p) => ({
+        id: p.id,
+        angle: p.angle,
+        angularVel: p.angularVel,
+        state: p.state,
+      })),
+      exitGate: { state: exitGate.state },
+      firstHintVisible: state.firstHintVisible,
+    };
+  }
+
+  const openingSnapshot = JSON.stringify(captureSnapshot());
+
   function resetRun() {
-    player.x = 112;
-    player.y = 374;
-    player.vx = 0;
-    player.vy = 0;
-    player.attachedId = null;
-    player.onGround = true;
-    player.won = false;
+    player.x = player.reset.x;
+    player.y = player.reset.y;
+    player.position.x = player.reset.x;
+    player.position.y = player.reset.y;
+    player.vx = player.reset.vx;
+    player.vy = player.reset.vy;
+    player.attachedId = player.reset.attachedId;
+    player.onGround = player.reset.onGround;
+    player.won = player.reset.won;
+    player.state = player.reset.state;
     player.trail = [];
+
+    exitGate.state = exitGate.reset.state;
+
     state.grabbing = false;
     state.firstHintVisible = true;
     statusText.textContent = "Reach the glowing exit gate. No time limit.";
-    pendulums.forEach((p, idx) => {
-      p.angle = idx === 0 ? -0.45 : 0.35;
-      p.angularVel = 0;
+
+    pendulums.forEach((p) => {
+      p.angle = p.reset.angle;
+      p.angularVel = p.reset.angularVel;
+      p.state = p.reset.state;
     });
+
+    const matchesOpening = JSON.stringify(captureSnapshot()) === openingSnapshot;
+    if (!matchesOpening) {
+      console.warn("Pendulum Escape: reset snapshot mismatch");
+    }
+    return matchesOpening;
   }
+
+  // Exposed for quick console verification
+  window.verifyReset = resetRun;
 
   retryBtn.addEventListener("click", resetRun);
 
@@ -181,6 +241,8 @@
     }
     player.attachedId = p.id;
     player.onGround = false;
+    player.state = "selected";
+    p.state = "selected";
     const bob = getBobPos(p);
     // Transfer player momentum into pendulum angular velocity
     const tangentX = Math.cos(p.angle);
@@ -189,6 +251,8 @@
     p.angularVel = Math.max(-2.6, Math.min(2.6, tangentialSpeed / p.length + 0.35));
     player.x = bob.x;
     player.y = bob.y;
+    player.position.x = bob.x;
+    player.position.y = bob.y;
 
     // Remove the first interaction hint after a successful grab
     if (p.id === 0 && state.firstHintVisible) {
@@ -200,6 +264,8 @@
   function releaseGrab() {
     if (player.attachedId === null) return;
     const p = pendulums[player.attachedId];
+    p.state = "completed";
+    player.state = "idle";
     const tangentX = Math.cos(p.angle);
     const tangentY = -Math.sin(p.angle);
     const speed = p.angularVel * p.length;
@@ -354,9 +420,20 @@
       player.y < exitGate.y + exitGate.h + 10
     ) {
       player.won = true;
+      player.state = "completed";
+      exitGate.state = "completed";
       player.attachedId = null;
       statusText.textContent = "Training complete! Press Retry (or R) to swing again.";
+    } else if (
+      Math.hypot(player.x - (exitGate.x + exitGate.w / 2), player.y - (exitGate.y + exitGate.h / 2)) < 115
+    ) {
+      exitGate.state = "selected";
+    } else {
+      exitGate.state = "idle";
     }
+
+    player.position.x = player.x;
+    player.position.y = player.y;
 
     // Trail
     player.trail.push({ x: player.x, y: player.y });
@@ -460,25 +537,31 @@
   function drawExitGate() {
     const pulse = 0.5 + 0.5 * Math.sin(state.time * 3.2);
     const { x, y, w, h } = exitGate;
+    const isCompleted = exitGate.state === "completed";
+    const isSelected = exitGate.state === "selected";
 
-    // Outer glow
-    const glow = ctx.createRadialGradient(x + w / 2, y + h / 2, 10, x + w / 2, y + h / 2, 68);
-    glow.addColorStop(0, `rgba(16, 185, 129, ${0.32 + pulse * 0.16})`);
+    // Outer glow varies by state (idle, selected, completed)
+    const glowColor = isCompleted ? "52, 211, 153" : isSelected ? "110, 231, 183" : "16, 185, 129";
+    const glowAlpha = isCompleted ? 0.55 : isSelected ? 0.44 : 0.28 + pulse * 0.14;
+    const glow = ctx.createRadialGradient(x + w / 2, y + h / 2, 10, x + w / 2, y + h / 2, isSelected || isCompleted ? 80 : 66);
+    glow.addColorStop(0, `rgba(${glowColor}, ${glowAlpha})`);
     glow.addColorStop(1, "rgba(16, 185, 129, 0)");
     ctx.fillStyle = glow;
-    ctx.fillRect(x - 45, y - 45, w + 90, h + 90);
+    ctx.fillRect(x - 50, y - 50, w + 100, h + 100);
 
     // Portal frame
-    ctx.fillStyle = "#064e3b";
-    ctx.strokeStyle = "#34d399";
-    ctx.lineWidth = 3;
+    ctx.fillStyle = isCompleted ? "#047857" : "#064e3b";
+    ctx.strokeStyle = isCompleted ? "#a7f3d0" : isSelected ? "#6ee7b7" : "#34d399";
+    ctx.lineWidth = isCompleted ? 4 : isSelected ? 3.5 : 3;
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, [28, 28, 4, 4]);
     ctx.fill();
     ctx.stroke();
 
     // Inner bright core
-    ctx.fillStyle = `rgba(110, 231, 183, ${0.35 + pulse * 0.25})`;
+    ctx.fillStyle = isCompleted
+      ? "rgba(209, 250, 229, 0.7)"
+      : `rgba(110, 231, 183, ${isSelected ? 0.55 : 0.35 + pulse * 0.22})`;
     ctx.beginPath();
     ctx.roundRect(x + 9, y + 10, w - 18, h - 14, [20, 20, 2, 2]);
     ctx.fill();
@@ -489,12 +572,13 @@
 
     for (const p of pendulums) {
       const bob = getBobPos(p);
-      const isAttached = player.attachedId === p.id;
+      const isSelected = p.state === "selected" || player.attachedId === p.id;
+      const isCompleted = p.state === "completed";
       const isInRange = candidate && candidate.id === p.id;
 
       // Subtle grab range ring when player is near
-      if (isInRange && !isAttached) {
-        ctx.strokeStyle = "rgba(245, 158, 11, 0.35)";
+      if (isInRange && !isSelected) {
+        ctx.strokeStyle = "rgba(245, 158, 11, 0.45)";
         ctx.setLineDash([6, 6]);
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -508,32 +592,33 @@
       ctx.fillRect(p.anchorX - 18, 36, 36, 14);
 
       // Anchor pivot
-      ctx.fillStyle = "#f8fafc";
+      ctx.fillStyle = isCompleted ? "#6ee7b7" : "#f8fafc";
       ctx.beginPath();
       ctx.arc(p.anchorX, p.anchorY, 6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Pendulum cable (bright high-contrast gold)
-      ctx.strokeStyle = isAttached ? "#fde047" : "#f59e0b";
-      ctx.lineWidth = isAttached ? 3.5 : 2.5;
+      // Pendulum cable (distinct color per state: idle=amber, selected=bright yellow, completed=emerald)
+      ctx.strokeStyle = isSelected ? "#fde047" : isCompleted ? "#34d399" : "#f59e0b";
+      ctx.lineWidth = isSelected ? 3.5 : 2.5;
       ctx.beginPath();
       ctx.moveTo(p.anchorX, p.anchorY);
       ctx.lineTo(bob.x, bob.y);
       ctx.stroke();
 
       // Pendulum bob glow
-      const bobGlow = ctx.createRadialGradient(bob.x, bob.y, 4, bob.x, bob.y, 34);
-      bobGlow.addColorStop(0, "rgba(251, 191, 36, 0.55)");
-      bobGlow.addColorStop(1, "rgba(251, 191, 36, 0)");
+      const glowRGB = isSelected ? "254, 240, 138" : isCompleted ? "52, 211, 153" : "251, 191, 36";
+      const bobGlow = ctx.createRadialGradient(bob.x, bob.y, 4, bob.x, bob.y, isSelected ? 40 : 32);
+      bobGlow.addColorStop(0, `rgba(${glowRGB}, ${isSelected ? 0.65 : 0.45})`);
+      bobGlow.addColorStop(1, `rgba(${glowRGB}, 0)`);
       ctx.fillStyle = bobGlow;
       ctx.beginPath();
-      ctx.arc(bob.x, bob.y, 34, 0, Math.PI * 2);
+      ctx.arc(bob.x, bob.y, isSelected ? 40 : 32, 0, Math.PI * 2);
       ctx.fill();
 
       // Pendulum bob
-      ctx.fillStyle = isAttached ? "#fef08a" : "#fbbf24";
-      ctx.strokeStyle = "#fffbeb";
-      ctx.lineWidth = 2;
+      ctx.fillStyle = isSelected ? "#fef08a" : isCompleted ? "#10b981" : "#fbbf24";
+      ctx.strokeStyle = isSelected ? "#ffffff" : isCompleted ? "#d1fae5" : "#fffbeb";
+      ctx.lineWidth = isSelected ? 3 : 2;
       ctx.beginPath();
       ctx.arc(bob.x, bob.y, p.bobRadius, 0, Math.PI * 2);
       ctx.fill();
