@@ -137,6 +137,7 @@
     time: 0,
     firstHintVisible: true,
     grabbing: false,
+    lastRelease: null, // { x, y, vx, vy, timer } for on-screen tangential release feedback
     pointer: { x: LOGICAL_WIDTH / 2, y: LOGICAL_HEIGHT / 2, active: false },
     keys: { left: false, right: false },
   };
@@ -186,6 +187,7 @@
 
     state.grabbing = false;
     state.firstHintVisible = true;
+    state.lastRelease = null;
     statusText.textContent = "Reach the glowing exit gate. No time limit.";
 
     pendulums.forEach((p) => {
@@ -272,6 +274,14 @@
     // Release with true tangential velocity (slight upward arc assist for forgiving exit landing)
     player.vx = tangentX * tangentialSpeed * 1.15;
     player.vy = tangentY * tangentialSpeed * 1.15 - 65;
+    state.lastRelease = {
+      x: player.x,
+      y: player.y,
+      vx: player.vx,
+      vy: player.vy,
+      timer: 1.6,
+    };
+    statusText.textContent = `Released tangentially (vx: ${Math.round(player.vx)}, vy: ${Math.round(player.vy)})`;
     player.attachedId = null;
   }
 
@@ -398,6 +408,11 @@
       }
     }
 
+    if (state.lastRelease) {
+      state.lastRelease.timer -= dt;
+      if (state.lastRelease.timer <= 0) state.lastRelease = null;
+    }
+
     if (player.won) return;
 
     // Update free-flying player
@@ -422,6 +437,7 @@
       }
 
       // Platform top collisions
+      const wasOnGround = player.onGround;
       player.onGround = false;
       for (const plat of platforms) {
         const withinX = player.x + player.r > plat.x && player.x - player.r < plat.x + plat.w;
@@ -429,17 +445,26 @@
           player.y = plat.y - player.r;
           player.vy = 0;
           player.onGround = true;
+
+          // Visible feedback when landing near the exit ledge
+          if (!wasOnGround && plat.label === "EXIT" && !player.won) {
+            statusText.textContent = "Landed on the exit ledge! Move right into the glowing gate.";
+          }
         }
       }
 
       // Soft respawn if player falls below playfield (no penalty / no timer)
       if (player.y > LOGICAL_HEIGHT + 40) {
-        player.x = 112;
-        player.y = 374;
+        const nearExitFail = player.x > 640;
+        player.x = player.reset.x;
+        player.y = player.reset.y;
         player.vx = 0;
         player.vy = 0;
         player.onGround = true;
-        statusText.textContent = "Safe reset — try swinging from the glowing amber pendulum!";
+        player.state = "idle";
+        statusText.textContent = nearExitFail
+          ? "Missed just short of the exit — release a bit higher on the swing!"
+          : "Safe reset — try swinging from the glowing amber pendulum!";
       }
     }
 
@@ -732,12 +757,38 @@
     ctx.fillText("Press Retry or R to replay the training layout.", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 22);
   }
 
+  function drawReleaseVector() {
+    if (!state.lastRelease) return;
+    const { x, y, vx, vy, timer } = state.lastRelease;
+    const alpha = Math.min(1, timer / 1.6);
+    const scale = 0.16;
+    const ex = x + vx * scale;
+    const ey = y + vy * scale;
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(125, 211, 252, ${alpha * 0.9})`;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = `rgba(125, 211, 252, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawInactiveHazards();
     drawPlatforms();
     drawExitGate();
     drawPendulums();
+    drawReleaseVector();
     drawPlayer();
     drawFirstInteractionHint();
     drawWinOverlay();
