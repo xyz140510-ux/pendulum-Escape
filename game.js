@@ -59,7 +59,8 @@
       position: { x: 315, y: 78 },
       shape: { kind: "pendulum", length: 195, bobRadius: 15, maxRange: 170 },
       state: "idle", // 'idle' | 'selected' | 'completed'
-      reset: { angle: -0.45, angularVel: 0, state: "idle" },
+      credited: false,
+      reset: { angle: -0.45, angularVel: 0, state: "idle", credited: false },
       anchorX: 315,
       anchorY: 78,
       length: 195,
@@ -76,7 +77,8 @@
       position: { x: 615, y: 66 },
       shape: { kind: "pendulum", length: 205, bobRadius: 15, maxRange: 175 },
       state: "idle", // 'idle' | 'selected' | 'completed'
-      reset: { angle: 0.35, angularVel: 0, state: "idle" },
+      credited: false,
+      reset: { angle: 0.35, angularVel: 0, state: "idle", credited: false },
       anchorX: 615,
       anchorY: 66,
       length: 205,
@@ -137,6 +139,7 @@
     time: 0,
     firstHintVisible: true,
     grabbing: false,
+    objectiveSwings: 0,
     lastRelease: null, // { x, y, vx, vy, timer } for on-screen tangential release feedback
     pointer: { x: LOGICAL_WIDTH / 2, y: LOGICAL_HEIGHT / 2, active: false },
     keys: { left: false, right: false },
@@ -162,9 +165,11 @@
         angle: p.angle,
         angularVel: p.angularVel,
         state: p.state,
+        credited: p.credited,
       })),
       exitGate: { state: exitGate.state },
       firstHintVisible: state.firstHintVisible,
+      objectiveSwings: state.objectiveSwings,
     };
   }
 
@@ -187,6 +192,7 @@
 
     state.grabbing = false;
     state.firstHintVisible = true;
+    state.objectiveSwings = 0;
     state.lastRelease = null;
     statusText.textContent = "Reach the glowing exit gate. No time limit.";
 
@@ -194,6 +200,7 @@
       p.angle = p.reset.angle;
       p.angularVel = p.reset.angularVel;
       p.state = p.reset.state;
+      p.credited = p.reset.credited;
     });
 
     const matchesOpening = JSON.stringify(captureSnapshot()) === openingSnapshot;
@@ -229,8 +236,16 @@
     return best;
   }
 
+  function circleIntersectsRect(cx, cy, r, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy <= r * r;
+  }
+
   function tryGrab() {
-    if (player.won) return;
+    if (player.won || player.attachedId !== null) return;
     const p = findGrabbablePendulum();
     if (!p) {
       // Friendly small hop if on ground so first jump toward pendulum feels responsive
@@ -267,6 +282,10 @@
     if (player.attachedId === null) return;
     const p = pendulums[player.attachedId];
     p.state = "completed";
+    if (!p.credited) {
+      p.credited = true;
+      state.objectiveSwings += 1;
+    }
     player.state = "idle";
     const tangentX = Math.cos(p.angle);
     const tangentY = -Math.sin(p.angle);
@@ -468,18 +487,13 @@
       }
     }
 
-    // Check exit gate
-    if (
-      player.x > exitGate.x - 10 &&
-      player.x < exitGate.x + exitGate.w + 10 &&
-      player.y > exitGate.y - 8 &&
-      player.y < exitGate.y + exitGate.h + 10
-    ) {
+    // Check exit gate using exact sprite bounds (circle-vs-rect) and prevent double credit
+    if (!player.won && circleIntersectsRect(player.x, player.y, player.r, exitGate)) {
       player.won = true;
       player.state = "completed";
       exitGate.state = "completed";
       player.attachedId = null;
-      statusText.textContent = "Training complete! Press Retry (or R) to swing again.";
+      statusText.textContent = `Exit reached! Pendulums swung: ${state.objectiveSwings}/${pendulums.length}. Press Retry (or R) to replay.`;
     } else if (
       Math.hypot(player.x - (exitGate.x + exitGate.w / 2), player.y - (exitGate.y + exitGate.h / 2)) < 115
     ) {
