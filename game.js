@@ -137,6 +137,7 @@
 
   const state = {
     time: 0,
+    elapsedTime: 0,
     firstHintVisible: true,
     grabbing: false,
     objectiveSwings: 0,
@@ -170,6 +171,7 @@
       exitGate: { state: exitGate.state },
       firstHintVisible: state.firstHintVisible,
       objectiveSwings: state.objectiveSwings,
+      elapsedTime: state.elapsedTime,
     };
   }
 
@@ -193,6 +195,7 @@
     state.grabbing = false;
     state.firstHintVisible = true;
     state.objectiveSwings = 0;
+    state.elapsedTime = 0;
     state.lastRelease = null;
     statusText.textContent = "Reach the glowing exit gate. No time limit.";
 
@@ -433,6 +436,9 @@
     }
 
     if (player.won) return;
+
+    // Track elapsed training time (no countdown / no pressure; freezes on completion)
+    state.elapsedTime += dt;
 
     // Update free-flying player
     if (player.attachedId === null) {
@@ -796,6 +802,51 @@
     ctx.restore();
   }
 
+  function drawCompactHud() {
+    const x = 18;
+    const y = 52;
+    const w = 236;
+    const h = 44;
+    const progressRatio = Math.min(1, state.objectiveSwings / pendulums.length);
+
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+    ctx.strokeStyle = player.won ? "#34d399" : "rgba(148, 163, 184, 0.28)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Label row: Swings progress & frozen-on-win elapsed time
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(`LVL 1  •  Swings: ${state.objectiveSwings}/${pendulums.length}`, x + 12, y + 18);
+
+    ctx.fillStyle = player.won ? "#6ee7b7" : "#94a3b8";
+    ctx.font = "600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.textAlign = "right";
+    const timeLabel = `${state.elapsedTime.toFixed(1)}s`;
+    ctx.fillText(player.won ? `${timeLabel} ✓` : timeLabel, x + w - 12, y + 18);
+
+    // Progress bar
+    const barX = x + 12;
+    const barY = y + 28;
+    const barW = w - 24;
+    const barH = 6;
+    ctx.fillStyle = "rgba(51, 65, 85, 0.8)";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, 3);
+    ctx.fill();
+
+    ctx.fillStyle = player.won ? "#34d399" : "#38bdf8";
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, Math.max(player.won ? barW : 0, barW * (player.won ? 1 : progressRatio)), barH, 3);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawInactiveHazards();
@@ -805,6 +856,7 @@
     drawReleaseVector();
     drawPlayer();
     drawFirstInteractionHint();
+    drawCompactHud();
     drawWinOverlay();
   }
 
