@@ -268,13 +268,42 @@
     player.state = "idle";
     const tangentX = Math.cos(p.angle);
     const tangentY = -Math.sin(p.angle);
-    const speed = p.angularVel * p.length;
-    player.vx = tangentX * speed * 1.18 + 30;
-    player.vy = tangentY * speed * 1.18 - 110;
+    const tangentialSpeed = p.angularVel * p.length;
+    // Release with true tangential velocity (slight upward arc assist for forgiving exit landing)
+    player.vx = tangentX * tangentialSpeed * 1.15;
+    player.vy = tangentY * tangentialSpeed * 1.15 - 65;
     player.attachedId = null;
   }
 
-  // Pointer Events (mapped through logical canvas coordinates)
+  // Unified action handlers mapped identically from keyboard and pointer
+  function startSwingAction() {
+    if (state.grabbing) return;
+    state.grabbing = true;
+    tryGrab();
+  }
+
+  function endSwingAction() {
+    if (!state.grabbing) return;
+    state.grabbing = false;
+    releaseGrab();
+  }
+
+  function clearHeldInputs() {
+    state.keys.left = false;
+    state.keys.right = false;
+    if (state.grabbing) {
+      endSwingAction();
+    }
+  }
+
+  // Exposed for quick parity verification between keyboard and pointer actions
+  window.pendulumActions = {
+    start: startSwingAction,
+    end: endSwingAction,
+    clear: clearHeldInputs,
+  };
+
+  // Pointer Events (mapped through logical canvas coordinates -> unified action)
   canvas.addEventListener("pointermove", (e) => {
     const pt = toLogicalPoint(e.clientX, e.clientY);
     state.pointer.x = pt.x;
@@ -293,24 +322,21 @@
     const pt = toLogicalPoint(e.clientX, e.clientY);
     state.pointer.x = pt.x;
     state.pointer.y = pt.y;
-    state.grabbing = true;
-    tryGrab();
+    startSwingAction();
   });
 
   window.addEventListener("pointerup", () => {
-    if (state.grabbing) {
-      state.grabbing = false;
-      releaseGrab();
-    }
+    endSwingAction();
   });
 
-  // Keyboard Events
+  window.addEventListener("pointercancel", clearHeldInputs);
+
+  // Keyboard Events (mapped to the exact same unified action)
   window.addEventListener("keydown", (e) => {
     if (e.code === "Space") {
       e.preventDefault();
-      if (!e.repeat && !state.grabbing) {
-        state.grabbing = true;
-        tryGrab();
+      if (!e.repeat) {
+        startSwingAction();
       }
     } else if (e.code === "KeyA" || e.code === "ArrowLeft") {
       state.keys.left = true;
@@ -323,13 +349,18 @@
 
   window.addEventListener("keyup", (e) => {
     if (e.code === "Space") {
-      state.grabbing = false;
-      releaseGrab();
+      endSwingAction();
     } else if (e.code === "KeyA" || e.code === "ArrowLeft") {
       state.keys.left = false;
     } else if (e.code === "KeyD" || e.code === "ArrowRight") {
       state.keys.right = false;
     }
+  });
+
+  // Clear all held input when window loses focus or tab is hidden
+  window.addEventListener("blur", clearHeldInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearHeldInputs();
   });
 
   // --- Simulation Update ---
