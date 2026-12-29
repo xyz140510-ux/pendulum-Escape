@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pendulum Escape — Training</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hud-bar">
+      <div class="brand">
+        <span class="badge">TRAINING</span>
+        <h1>Pendulum Escape</h1>
+      </div>
+      <div class="controls-bar">
+        <p class="instructions">
+          <strong>Hold Click / Space</strong> near a glowing pendulum to swing &bull;
+          <strong>Release</strong> to launch &bull;
+          <strong>A/D</strong> or <strong>←/→</strong> slight air nudge
+        </p>
+        <button id="retryBtn" type="button" class="retry-btn">Retry</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <div class="canvas-frame" id="canvasFrame">
+        <canvas id="gameCanvas" width="960" height="540" aria-label="Pendulum Escape playfield"></canvas>
+      </div>
+    </main>
+
+    <footer class="status-bar">
+      <span id="statusText">Reach the glowing exit gate. No time limit.</span>
+      <span id="coordReadout" class="coord-readout">Pointer: —</span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
